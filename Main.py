@@ -127,7 +127,13 @@ class GameObject:
 
         pg.draw.rect(screen, (150,0,0), self.rect)
         
-        screen.blit(self.map_sprite, (self.map_sprite_x_pos, self.map_sprite_y_pos))
+        map_rect = (                          # Gjør sånn at map bare blir tegen på skjermen og ikke utenfor
+                -self.map_sprite_x_pos,
+                -self.map_sprite_y_pos,
+                screen.get_width(),
+                screen.get_height()
+        )
+        screen.blit(self.map_sprite, (0, 0), map_rect)
 
         player_sprite = pg.transform.rotate(self.player_sprite, self.player_sprite_angle)
         center = player_sprite.get_rect(center=(self.x_pos + self.x_size//2, self.y_pos + self.y_size//2))        
