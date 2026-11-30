@@ -10,15 +10,17 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 # Player attributes
 player_height = 520 # feil
 player_width = 520
-player_health = 3
+player_health = 1
 
 movement_speed = 5
 diagonal_movement_speed = movement_speed*math.sqrt(2)/2
 
 # Display osv
 screen = pg.display.set_mode((0,0),pg.FULLSCREEN)
+pg.mouse.set_visible(False)                         # Gjemmer musa slik at bare egen vises.
 pg.display.set_caption("Deeper and Darker")
-
+icon = pg.image.load("Assets/DaD Torch s3.png") # icon
+pg.display.set_icon(icon)                       # display icon
 # Game rules?
 FPS = 60
 run = True
@@ -82,6 +84,8 @@ def draw():
             object.draw()
 
     start.draw()
+    if start.game_started:
+        gorc.draw()
 
     pg.display.update()
 
@@ -89,6 +93,7 @@ def draw():
 # KLASSER
 class GameObject:
     def __init__(self, x_pos=screen.size[0]//2-player_width//2, y_pos=screen.size[1]//2-player_height//2):
+        global map_sprite
         self.x_size = player_width #piksler
         self.y_size = player_height  #piksler
 
@@ -96,8 +101,10 @@ class GameObject:
         self.y_pos = y_pos
 
         self.rect = pg.Rect(self.x_pos+self.x_size/2-55,self.y_pos+self.y_size/2-55,self.x_size/5, self.y_size/5) # fiks
-
         self.player_sprite_angle = 0
+
+        self.player_sprite = pg.image.load("Assets/Player sprite.png")
+        self.player_sprite = pg.transform.scale(self.player_sprite,(player_height, player_width))
 
         self.map_sprite = pg.image.load("Assets/Design uten navn.png")
         self.map_sprite = pg.transform.scale(self.map_sprite,(10000, 10000))
@@ -120,14 +127,10 @@ class GameObject:
 
         pg.draw.rect(screen, (150,0,0), self.rect)
         
-
         screen.blit(self.map_sprite, (self.map_sprite_x_pos, self.map_sprite_y_pos))
 
-        player_sprite = pg.image.load("Assets/Player sprite.png")
-        player_sprite = pg.transform.scale(player_sprite,(player_height, player_width))
-        player_sprite = pg.transform.rotate(player_sprite, self.player_sprite_angle)
-        center = player_sprite.get_rect(center=(self.x_pos + self.x_size//2, self.y_pos + self.y_size//2))
-        
+        player_sprite = pg.transform.rotate(self.player_sprite, self.player_sprite_angle)
+        center = player_sprite.get_rect(center=(self.x_pos + self.x_size//2, self.y_pos + self.y_size//2))        
         if pg.mouse.get_pressed()[0]:  
                     self.animation_timer += 1
         
@@ -156,7 +159,13 @@ class GUI:
         self.fading_out = False
         self.game_started = False
 
-        # Torch animation frames
+        # (INIT) TITLE SCREEN
+        UI.title_screen = pg.transform.scale(UI.title_screen,(screen.size[0],screen.size[1]))
+
+        # (INIT) Cursor
+        self.cursor = pg.transform.scale(pg.image.load("Assets/DaD Cursor.png"), (150, 150))
+
+        # (INIT) Torch animation frames
         self.torch_frames = [
             pg.transform.scale(pg.image.load("Assets/DaD Torch s1.png"), (125, 200)),
             pg.transform.scale(pg.image.load("Assets/DaD Torch s2.png"), (125, 200)),
@@ -167,7 +176,7 @@ class GUI:
         self.current_frame = 0
         self.animation_timer = 0
 
-        # Health bar phases
+        # (INIT) Health bar and phases
         self.current_health = 3
         if player_health == 3:
             self.current_health = pg.image.load("Assets/Heart3.png")
@@ -176,19 +185,22 @@ class GUI:
         elif player_health == 1:
             self.current_health = pg.image.load("Assets/Heart1.png")
 
-        # Health bar flash
+        self.current_health = pg.transform.scale(self.current_health,(444,138))
+
+        # (INIT) Health bar flash
         self.health_flash_alpha = 0
         self.health_flash = pg.transform.scale(pg.image.load("Assets/Healthbar Flash.png"), (444,138))
 
+
+
     def draw(self):
         global screen
-
-        # TITLE SCREEN
+    
+        # (DRAW) TITLE SCREEN
         if self.title_screen_true == 1:
-            UI.title_screen = pg.transform.scale(UI.title_screen,(screen.size[0],screen.size[1]))
             screen.blit(UI.title_screen, (0, 0))
 
-            #Play button
+            # (DRAW) Play button
             mouse_pos = pg.mouse.get_pos()
 
             button = pg.transform.scale(UI.play_button, (int(self.button_size), int(self.button_size)))
@@ -209,7 +221,7 @@ class GUI:
 
             screen.blit(button, button_rect)
 
-        # Torch animation
+        # (DRAW) Torch animation
         if self.game_started == True:
             self.animation_timer += 1
 
@@ -222,12 +234,11 @@ class GUI:
 
             screen.blit(self.torch_frames[self.current_frame], (torch_x, torch_y))
 
-        # Health bar
+        # (DRAW) Health bar
         if self.game_started == True:
-            self.current_health = pg.transform.scale(self.current_health,(444,138))
             screen.blit(self.current_health,(50, 50))
             
-        # Low health blink
+        # (DRAW) Low health blink
         if self.game_started == True:
             if player_health == 1:
                 self.health_flash_alpha += 5
@@ -238,7 +249,7 @@ class GUI:
                 self.health_flash.set_alpha(self.health_flash_alpha * 0.3)
                 screen.blit(self.health_flash, (50, 50))
         
-        # Fade ( nederst )
+        # (DRAW) Fade ( ingen ting mer etter denne )
         if self.fading_out:
             self.fade += 3
 
@@ -254,18 +265,34 @@ class GUI:
         fade = pg.Surface(screen.get_size())
         fade.fill((0, 0, 0))
         fade.set_alpha(self.fade)
-        screen.blit(fade, (0, 0))
+        screen.blit(fade, (0, 0)) 
+
+        # (DRAW) CURSOR ( På bunnen )
+        screen.blit(self.cursor, (pg.mouse.get_pos()[0]-75, pg.mouse.get_pos()[1]-75))
 
 
+    
 class Enemies:
     def __init__(self):
-        pass
+        self.gorc_sprite = pg.transform.scale(pg.image.load("Assets/Gorc3.png"), (125, 200))
+
+        self.x_pos = 5000
+        self.y_pos = 5000
+
+    def draw(self):
+        screen.blit(self.gorc_sprite, (
+            player.map_sprite_x_pos + self.x_pos,
+            player.map_sprite_y_pos + self.y_pos
+        ))
+        
 
 
 ### Player
 start = GUI()
 
 player = GameObject()
+
+gorc = Enemies()
 
 game_objects.append(player)
 
