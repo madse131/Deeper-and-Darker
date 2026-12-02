@@ -14,9 +14,15 @@ player_health = 1
 torch_fuel = 100
 max_torch_fuel = 100
 
-
 movement_speed = 5
 diagonal_movement_speed = movement_speed*math.sqrt(2)/2
+
+# Map / tiles
+TILE = 64            # en tile i verden, i piksler
+MAP_TILES = 100      # 200 x 200 tiles
+MAP_SIZE = TILE * MAP_TILES   # 6400
+HITBOX = 64          # spillerens kollisjonsboks (verdenspiksler)
+WALL_ALPHA = 150     # 0 = usynlig, 255 = helt svart
 
 # Display osv
 screen = pg.display.set_mode((0,0),pg.FULLSCREEN)
@@ -45,34 +51,22 @@ def actions():
     angle_difference = (target_angle - current_angle + 180) % 360 - 180 
     player.player_sprite_angle += angle_difference * 0.15 #Interpolering for smooth rotasjon
 
-    #map / "player" bevegelse
-    if keys[pg.K_w]:
-        if keys[pg.K_a]:
-            player.map_sprite_y_pos += diagonal_movement_speed
-            player.map_sprite_x_pos += diagonal_movement_speed
-        elif keys[pg.K_d]:
-            player.map_sprite_y_pos += diagonal_movement_speed
-            player.map_sprite_x_pos -= diagonal_movement_speed
+    # bevegelse (bare etter at spillet har startet)
+    if start.game_started:
+        dx = (keys[pg.K_d] - keys[pg.K_a])
+        dy = (keys[pg.K_s] - keys[pg.K_w])
+        if dx and dy:
+            dx *= diagonal_movement_speed
+            dy *= diagonal_movement_speed
         else:
-            player.map_sprite_y_pos += movement_speed
-    if keys[pg.K_s]:
-        if keys[pg.K_a]:
-            player.map_sprite_y_pos -= diagonal_movement_speed
-            player.map_sprite_x_pos += diagonal_movement_speed
-        elif keys[pg.K_d]:
-            player.map_sprite_y_pos -= diagonal_movement_speed
-            player.map_sprite_x_pos -= diagonal_movement_speed
-        else:
-            player.map_sprite_y_pos -= movement_speed
-    elif keys[pg.K_a] and not keys[pg.K_w] and not keys[pg.K_s]:
-        player.map_sprite_x_pos += movement_speed
-    elif keys[pg.K_d] and not keys[pg.K_w] and not keys[pg.K_s]:
-        player.map_sprite_x_pos -= movement_speed
+            dx *= movement_speed
+            dy *= movement_speed
+        player.move(dx, dy)
 
     #system shutdown
     if keys[pg.K_ESCAPE]:
         run = False
-
+    
     if start.game_started and torch_fuel > 0: #Torch fuel går sakte ned mens man spiller
         torch_fuel -= 0.01
 
@@ -83,11 +77,12 @@ def actions():
         if event.type == pg.QUIT:
             run = False
         
-    
+
 
 def draw():
     global screen, game_objects
-    start.visibility_radius = int(torch_fuel * 5) # visibility har noe å si med fuel
+
+    start.visibility_radius = int(torch_fuel * 5) 
 
     if not start.title_screen_true and start.game_started:
         for object in game_objects:
@@ -103,15 +98,69 @@ def draw():
 
                 pg.draw.circle(start.darkness, (0, 0, 0, alpha), center, radius)
 
+
+    start.draw()
     if start.game_started:
         gorc.draw()
 
-    start.draw()
-        
+    start.draw
+
     pg.display.update()
 
 
 # KLASSER
+class TileMap:
+    """Kollisjonsgrid laget fra en 200x200 px maske (1 piksel = 1 tile).
+    Svarte piksler = vegg. Veggene tegnes som halvgjennomsiktig svart."""
+
+    def __init__(self):
+        self.grid = [[False]*MAP_TILES for _ in range(MAP_TILES)]  # grid[rad][kolonne]
+
+        try:
+            mask = pg.image.load("Assets/Wall mask.png").convert_alpha()
+            for col in range(min(MAP_TILES, mask.get_width())):
+                for row in range(min(MAP_TILES, mask.get_height())):
+                    r, g, b, a = mask.get_at((col, row))
+                    if a > 0 and r + g + b < 60:
+                        self.grid[row][col] = True
+        except FileNotFoundError:
+            # Ingen maske enda: lag bare en ramme rundt kanten
+            for i in range(MAP_TILES):
+                self.grid[0][i] = self.grid[MAP_TILES-1][i] = True
+                self.grid[i][0] = self.grid[i][MAP_TILES-1] = True
+
+        # Én halvgjennomsiktig svart tile (SRCALPHA gir per-piksel alpha)
+        self.wall_tile = pg.Surface((TILE, TILE), pg.SRCALPHA)
+        self.wall_tile.fill((0, 0, 0, WALL_ALPHA))
+
+    def is_wall(self, col, row):
+        if col < 0 or row < 0 or col >= MAP_TILES or row >= MAP_TILES:
+            return True   # utenfor kartet teller som vegg
+        return self.grid[row][col]
+
+    def nearby_walls(self, rect):
+        """Veggrekter (verdenskoordinater) som overlapper rect."""
+        c0, c1 = rect.left // TILE, rect.right // TILE
+        r0, r1 = rect.top // TILE, rect.bottom // TILE
+        return [pg.Rect(c*TILE, r*TILE, TILE, TILE)
+                for c in range(c0, c1 + 1)
+                for r in range(r0, r1 + 1)
+                if self.is_wall(c, r)]
+
+    def draw(self, cam_x, cam_y):
+        # tegn bare tiles som er synlige på skjermen
+        w, h = screen.get_size()
+        first_col = max(0, int(-cam_x // TILE))
+        last_col  = min(MAP_TILES, int((-cam_x + w) // TILE) + 1)
+        first_row = max(0, int(-cam_y // TILE))
+        last_row  = min(MAP_TILES, int((-cam_y + h) // TILE) + 1)
+
+        for row in range(first_row, last_row):
+            for col in range(first_col, last_col):
+                if self.grid[row][col]:
+                    screen.blit(self.wall_tile, (col*TILE + cam_x, row*TILE + cam_y))
+
+
 class GameObject:
     def __init__(self, x_pos=screen.size[0]//2-player_width//2, y_pos=screen.size[1]//2-player_height//2):
         global map_sprite
@@ -128,9 +177,13 @@ class GameObject:
         self.player_sprite = pg.transform.scale(self.player_sprite,(player_height, player_width))
 
         self.map_sprite = pg.image.load("Assets/Untitled.png")
-        self.map_sprite = pg.transform.scale(self.map_sprite,(6400, 6400))
-        self.map_sprite_x_pos = screen.size[0]//2-3200
-        self.map_sprite_y_pos = screen.size[1]//2-3200
+        self.map_sprite = pg.transform.scale(self.map_sprite,(MAP_SIZE, MAP_SIZE))
+
+        # Spillerens posisjon i VERDENEN (midt på kartet). Kameraet følger denne.
+        self.world_x = MAP_SIZE // 2
+        self.world_y = MAP_SIZE // 2
+        self.map_sprite_x_pos = screen.size[0]//2 - self.world_x
+        self.map_sprite_y_pos = screen.size[1]//2 - self.world_y
 
         self.current_frame = 0
         self.animation_timer = 0
@@ -142,13 +195,49 @@ class GameObject:
             pg.transform.scale(pg.image.load("Assets/Player sprite.png"), (player_width, player_height))
         ]
 
+    def move(self, dx, dy):
+        """Flytter spilleren i verdenen, én akse om gangen, slik at man glir langs vegger."""
+        hitbox = pg.Rect(0, 0, HITBOX, HITBOX)
 
-    def draw(self):
+        self.world_x += dx
+        hitbox.center = (round(self.world_x), round(self.world_y))
+        for wall in tilemap.nearby_walls(hitbox):
+            if hitbox.colliderect(wall):
+                if dx > 0:
+                    hitbox.right = wall.left
+                elif dx < 0:
+                    hitbox.left = wall.right
+                self.world_x = hitbox.centerx
+
+        self.world_y += dy
+        hitbox.center = (round(self.world_x), round(self.world_y))
+        for wall in tilemap.nearby_walls(hitbox):
+            if hitbox.colliderect(wall):
+                if dy > 0:
+                    hitbox.bottom = wall.top
+                elif dy < 0:
+                    hitbox.top = wall.bottom
+                self.world_y = hitbox.centery
+
+        # kameraet følger spilleren
+        self.map_sprite_x_pos = screen.size[0]//2 - self.world_x
+        self.map_sprite_y_pos = screen.size[1]//2 - self.world_y
+
+    def draw(self, ):
         global screen, mouse_angle, mouse_buttons
 
         pg.draw.rect(screen, (150,0,0), self.rect)
         
-        screen.blit(self.map_sprite, (self.map_sprite_x_pos, self.map_sprite_y_pos)) #map
+        map_rect = (                          # Gjør sånn at map bare blir tegen på skjermen og ikke utenfor
+                -self.map_sprite_x_pos,
+                -self.map_sprite_y_pos,
+                screen.get_width(),
+                screen.get_height()
+        )
+        screen.blit(self.map_sprite, (0, 0), map_rect)
+
+        # Vegger (halvgjennomsiktig svart) rett oppå kartet, under spilleren
+        tilemap.draw(self.map_sprite_x_pos, self.map_sprite_y_pos)
 
         player_sprite = pg.transform.rotate(self.player_sprite, self.player_sprite_angle)
         center = player_sprite.get_rect(center=(self.x_pos + self.x_size//2, self.y_pos + self.y_size//2))        
@@ -216,7 +305,6 @@ class GUI:
         self.darkness = pg.Surface(screen.get_size(), pg.SRCALPHA) 
         self.visibility_radius = 500 # Darkness, som styrer hvor langt man kan se
 
-
     def draw(self):
         global screen
     
@@ -244,7 +332,7 @@ class GUI:
             button_rect = button.get_rect(center=(screen.size[0]/2, screen.size[1]/2))
 
             screen.blit(button, button_rect)
-        
+
         # (DRAW) Darkness ( ALT IN GAME UI SKAL UNDER DENNE )
         screen.blit(start.darkness, (0, 0))
 
@@ -267,7 +355,7 @@ class GUI:
 
             pg.draw.rect(screen, (209, 209, 209), (30, 675, 20, 200)) # grå background
             pg.draw.rect(screen, (255, 139, 0), (30, 875 - fuel_height, 20, fuel_height)) # bunnen 875 pga 675 + 200
-                                                                                            
+
         # (DRAW) Health bar
         if self.game_started == True:
             screen.blit(self.current_health,(50, 50))
@@ -308,9 +396,10 @@ class GUI:
     
 class Enemies:
     def __init__(self):
-        self.gorc_sprite = pg.transform.scale(pg.image.load("Assets/Gorc3.png"), (150, 150))
+        self.gorc_sprite = pg.transform.scale(pg.image.load("Assets/Gorc3.png"), (125, 200))
 
-        self.x_pos = 3200
+        # verdenskoordinater (innenfor 6400 x 6400)
+        self.x_pos = 3400
         self.y_pos = 3200
 
     def draw(self):
@@ -323,6 +412,8 @@ class Enemies:
 
 ### Player
 start = GUI()
+
+tilemap = TileMap()
 
 player = GameObject()
 
