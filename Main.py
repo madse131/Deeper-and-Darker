@@ -11,6 +11,9 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 player_height = 520 # feil
 player_width = 520
 player_health = 1
+torch_fuel = 100
+max_torch_fuel = 100
+
 
 movement_speed = 5
 diagonal_movement_speed = movement_speed*math.sqrt(2)/2
@@ -87,6 +90,16 @@ def draw():
     if start.game_started:
         gorc.draw()
 
+    if start.game_started:
+        start.darkness.fill((0, 0, 0, 255))
+
+        for radius in range(start.visibility_radius, 0, -2):
+            alpha = int(255 * (radius / start.visibility_radius) ** 4)
+            pg.draw.circle(start.darkness, (0, 0, 0, alpha),
+                        (screen.get_width()//2, screen.get_height()//2), radius)
+
+    
+
     pg.display.update()
 
 
@@ -107,9 +120,9 @@ class GameObject:
         self.player_sprite = pg.transform.scale(self.player_sprite,(player_height, player_width))
 
         self.map_sprite = pg.image.load("Assets/Design uten navn.png")
-        self.map_sprite = pg.transform.scale(self.map_sprite,(10000, 10000))
-        self.map_sprite_x_pos = screen.size[0]//2-5000
-        self.map_sprite_y_pos = screen.size[1]//2-5000
+        self.map_sprite = pg.transform.scale(self.map_sprite,(6400, 6400))
+        self.map_sprite_x_pos = screen.size[0]//2-3200
+        self.map_sprite_y_pos = screen.size[1]//2-3200
 
         self.current_frame = 0
         self.animation_timer = 0
@@ -127,13 +140,7 @@ class GameObject:
 
         pg.draw.rect(screen, (150,0,0), self.rect)
         
-        map_rect = (                          # Gjør sånn at map bare blir tegen på skjermen og ikke utenfor
-                -self.map_sprite_x_pos,
-                -self.map_sprite_y_pos,
-                screen.get_width(),
-                screen.get_height()
-        )
-        screen.blit(self.map_sprite, (0, 0), map_rect)
+        screen.blit(self.map_sprite, (self.map_sprite_x_pos, self.map_sprite_y_pos)) #map
 
         player_sprite = pg.transform.rotate(self.player_sprite, self.player_sprite_angle)
         center = player_sprite.get_rect(center=(self.x_pos + self.x_size//2, self.y_pos + self.y_size//2))        
@@ -197,6 +204,9 @@ class GUI:
         self.health_flash_alpha = 0
         self.health_flash = pg.transform.scale(pg.image.load("Assets/Healthbar Flash.png"), (444,138))
 
+        # (INIT) Darkness overlay
+        self.darkness = pg.Surface(screen.get_size(), pg.SRCALPHA) # Darkness, som styrer hvor langt man kan se
+        self.visibility_radius = 500
 
 
     def draw(self):
@@ -226,6 +236,9 @@ class GUI:
             button_rect = button.get_rect(center=(screen.size[0]/2, screen.size[1]/2))
 
             screen.blit(button, button_rect)
+        
+        # (DRAW) Darkness ( ALT IN GAME UI SKAL UNDER DENNE )
+        screen.blit(start.darkness, (0, 0))
 
         # (DRAW) Torch animation
         if self.game_started == True:
@@ -282,8 +295,8 @@ class Enemies:
     def __init__(self):
         self.gorc_sprite = pg.transform.scale(pg.image.load("Assets/Gorc3.png"), (125, 200))
 
-        self.x_pos = 5000
-        self.y_pos = 5000
+        self.x_pos = 3200
+        self.y_pos = 3200
 
     def draw(self):
         screen.blit(self.gorc_sprite, (
