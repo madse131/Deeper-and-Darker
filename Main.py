@@ -187,12 +187,7 @@ class GameObject:
         self.current_frame = 0
         self.animation_timer = 0
 
-        self.attack_frames = [
-            pg.transform.scale(pg.image.load("Assets/Sword swing 1.png"), (player_width, player_height)),
-            pg.transform.scale(pg.image.load("Assets/Sword swing 2.png"), (player_width, player_height)),
-            pg.transform.scale(pg.image.load("Assets/Sword swing 3.png"), (player_width, player_height)),
-            pg.transform.scale(pg.image.load("Assets/Player sprite.png"), (player_width, player_height))
-        ]
+        self.attack_frames = [pg.transform.scale(pg.image.load("Assets/Sword swing 1.png"), (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Sword swing 2.png"), (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Sword swing 3.png"), (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Player sprite.png"), (player_width, player_height))]
 
     def move(self, dx, dy):
         """Flytter spilleren i verdenen, én akse om gangen, slik at man glir langs vegger."""
@@ -227,12 +222,7 @@ class GameObject:
 
         pg.draw.rect(screen, (150,0,0), self.rect)
         
-        map_rect = (                          # Gjør sånn at map bare blir tegen på skjermen og ikke utenfor
-                -self.map_sprite_x_pos,
-                -self.map_sprite_y_pos,
-                screen.get_width(),
-                screen.get_height()
-        )
+        map_rect = (-self.map_sprite_x_pos, -self.map_sprite_y_pos, screen.get_width(), screen.get_height())
         screen.blit(self.map_sprite, (0, 0), map_rect)
 
         # Vegger (halvgjennomsiktig svart) rett oppå kartet, under spilleren
@@ -258,7 +248,6 @@ class GameObject:
         else:   
             screen.blit(player_sprite, center)
 
-      
 
 class GUI:
     def __init__(self):
@@ -275,12 +264,7 @@ class GUI:
         self.cursor = pg.transform.scale(pg.image.load("Assets/DaD Cursor.png"), (150, 150))
 
         # (INIT) Torch animation frames
-        self.torch_frames = [
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s1.png"), (125, 200)),
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s2.png"), (125, 200)),
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s3.png"), (125, 200)),
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s4.png"), (125, 200))
-        ]
+        self.torch_frames = [pg.transform.scale(pg.image.load("Assets/DaD Torch s1.png"), (125, 200)), pg.transform.scale(pg.image.load("Assets/DaD Torch s2.png"), (125, 200)), pg.transform.scale(pg.image.load("Assets/DaD Torch s3.png"), (125, 200)), pg.transform.scale(pg.image.load("Assets/DaD Torch s4.png"), (125, 200))]
         
         self.current_frame = 0
         self.animation_timer = 0
@@ -402,10 +386,7 @@ class Enemies:
         self.y_pos = 3200
 
     def draw(self):
-        screen.blit(self.gorc_sprite, (
-            player.map_sprite_x_pos + self.x_pos,
-            player.map_sprite_y_pos + self.y_pos
-        ))
+        screen.blit(self.gorc_sprite, (player.map_sprite_x_pos + self.x_pos, player.map_sprite_y_pos + self.y_pos))
         
 
 
