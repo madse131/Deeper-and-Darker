@@ -127,7 +127,7 @@ class GameObject:
         self.player_sprite = pg.image.load("Assets/Player sprite.png")
         self.player_sprite = pg.transform.scale(self.player_sprite,(player_height, player_width))
 
-        self.map_sprite = pg.image.load("Assets/Design uten navn.png")
+        self.map_sprite = pg.image.load("Assets/tile 3200x3200 temp.png")
         self.map_sprite = pg.transform.scale(self.map_sprite,(6400, 6400))
         self.map_sprite_x_pos = screen.size[0]//2-3200
         self.map_sprite_y_pos = screen.size[1]//2-3200
