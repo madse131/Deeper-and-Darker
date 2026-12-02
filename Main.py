@@ -139,7 +139,6 @@ class TileMap:
         return self.grid[row][col]
 
     def nearby_walls(self, rect):
-        """Veggrekter (verdenskoordinater) som overlapper rect."""
         c0, c1 = rect.left // TILE, rect.right // TILE
         r0, r1 = rect.top // TILE, rect.bottom // TILE
         return [pg.Rect(c*TILE, r*TILE, TILE, TILE)
