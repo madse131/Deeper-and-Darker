@@ -33,7 +33,7 @@ clock = pg.time.Clock()
 
 # FUNKSJONER:
 def actions():
-    global run, target_angle
+    global run, target_angle, torch_fuel
     events = pg.event.get()
     keys = pg.key.get_pressed()
     mouse_buttons = pg.mouse.get_pressed()
@@ -73,33 +73,41 @@ def actions():
     if keys[pg.K_ESCAPE]:
         run = False
 
+    if start.game_started and torch_fuel > 0: #Torch fuel går sakte ned mens man spiller
+        torch_fuel -= 0.01
+
+    if torch_fuel <= 0 and start.game_started: #Slutten av spillet når du er tomm for fuel
+        run = False
+
     for event in events:
         if event.type == pg.QUIT:
             run = False
         
-
+    
 
 def draw():
     global screen, game_objects
+    start.visibility_radius = int(torch_fuel * 5) # visibility har noe å si med fuel
 
     if not start.title_screen_true and start.game_started:
         for object in game_objects:
             object.draw()
 
-    start.draw()
-    if start.game_started:
-        gorc.draw()
-
     if start.game_started:
         start.darkness.fill((0, 0, 0, 255))
 
-        for radius in range(start.visibility_radius, 0, -2):
-            alpha = int(255 * (radius / start.visibility_radius) ** 4)
-            pg.draw.circle(start.darkness, (0, 0, 0, alpha),
-                        (screen.get_width()//2, screen.get_height()//2), radius)
+        if start.visibility_radius > 0:
+            for radius in range(start.visibility_radius, 0, -2):
+                alpha = int(255 * (radius / start.visibility_radius) ** 4)
+                center = (screen.get_width() // 2, screen.get_height() // 2)
 
-    
+                pg.draw.circle(start.darkness, (0, 0, 0, alpha), center, radius)
 
+    if start.game_started:
+        gorc.draw()
+
+    start.draw()
+        
     pg.display.update()
 
 
@@ -205,8 +213,8 @@ class GUI:
         self.health_flash = pg.transform.scale(pg.image.load("Assets/Healthbar Flash.png"), (444,138))
 
         # (INIT) Darkness overlay
-        self.darkness = pg.Surface(screen.get_size(), pg.SRCALPHA) # Darkness, som styrer hvor langt man kan se
-        self.visibility_radius = 500
+        self.darkness = pg.Surface(screen.get_size(), pg.SRCALPHA) 
+        self.visibility_radius = 500 # Darkness, som styrer hvor langt man kan se
 
 
     def draw(self):
@@ -253,6 +261,13 @@ class GUI:
 
             screen.blit(self.torch_frames[self.current_frame], (torch_x, torch_y))
 
+        # (DRAW) Torch fuel bar
+        if self.game_started:
+            fuel_height = int(torch_fuel * 2) # gjør at bar høyde = fuel
+
+            pg.draw.rect(screen, (209, 209, 209), (30, 675, 20, 200)) # grå background
+            pg.draw.rect(screen, (255, 139, 0), (30, 875 - fuel_height, 20, fuel_height)) # bunnen 875 pga 675 + 200
+                                                                                            
         # (DRAW) Health bar
         if self.game_started == True:
             screen.blit(self.current_health,(50, 50))
@@ -293,7 +308,7 @@ class GUI:
     
 class Enemies:
     def __init__(self):
-        self.gorc_sprite = pg.transform.scale(pg.image.load("Assets/Gorc3.png"), (125, 200))
+        self.gorc_sprite = pg.transform.scale(pg.image.load("Assets/Gorc3.png"), (150, 150))
 
         self.x_pos = 3200
         self.y_pos = 3200
