@@ -8,14 +8,14 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 
 # Player attributes
-player_height = 520 # feil
+player_height = 520
 player_width = 520
 player_health = 1
 torch_fuel = 100
 max_torch_fuel = 100
 
-movement_speed = 5
-diagonal_movement_speed = movement_speed*math.sqrt(2)/2
+MOVEMENT_SPEED = 5
+diagonal_movement_speed = MOVEMENT_SPEED*math.sqrt(2)/2
 
 # Map / tiles
 TILE = 64            # en tile i verden, i piksler
@@ -59,8 +59,8 @@ def actions():
             dx *= diagonal_movement_speed
             dy *= diagonal_movement_speed
         else:
-            dx *= movement_speed
-            dy *= movement_speed
+            dx *= MOVEMENT_SPEED
+            dy *= MOVEMENT_SPEED
         player.move(dx, dy)
 
     #system shutdown
@@ -187,7 +187,11 @@ class GameObject:
         self.current_frame = 0
         self.animation_timer = 0
 
-        self.attack_frames = [pg.transform.scale(pg.image.load("Assets/Sword swing 1.png"), (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Sword swing 2.png"), (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Sword swing 3.png"), (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Player sprite.png"), (player_width, player_height))]
+        self.attack_frames = [pg.transform.scale(pg.image.load("Assets/Sword swing 1.png"), 
+                            (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Sword swing 2.png"), 
+                            (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Sword swing 3.png"), 
+                            (player_width, player_height)), pg.transform.scale(pg.image.load("Assets/Player sprite.png"), 
+                            (player_width, player_height))]
 
     def move(self, dx, dy):
         """Flytter spilleren i verdenen, én akse om gangen, slik at man glir langs vegger."""
@@ -264,7 +268,10 @@ class GUI:
         self.cursor = pg.transform.scale(pg.image.load("Assets/DaD Cursor.png"), (150, 150))
 
         # (INIT) Torch animation frames
-        self.torch_frames = [pg.transform.scale(pg.image.load("Assets/DaD Torch s1.png"), (125, 200)), pg.transform.scale(pg.image.load("Assets/DaD Torch s2.png"), (125, 200)), pg.transform.scale(pg.image.load("Assets/DaD Torch s3.png"), (125, 200)), pg.transform.scale(pg.image.load("Assets/DaD Torch s4.png"), (125, 200))]
+        self.torch_frames = [pg.transform.scale(pg.image.load("Assets/DaD Torch s1.png"), (125, 200)), 
+                            pg.transform.scale(pg.image.load("Assets/DaD Torch s2.png"), (125, 200)), 
+                            pg.transform.scale(pg.image.load("Assets/DaD Torch s3.png"), (125, 200)), 
+                            pg.transform.scale(pg.image.load("Assets/DaD Torch s4.png"), (125, 200))]
         
         self.current_frame = 0
         self.animation_timer = 0
