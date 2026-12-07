@@ -20,10 +20,11 @@ diagonal_movement_speed = MOVEMENT_SPEED*math.sqrt(2)/2
 
 # Map / tiles
 TILE = 64            # en tile i verden, i piksler
-MAP_TILES = 100      # 200 x 200 tiles
+MAP_TILES = 200      # 200 x 200 tiles
 MAP_SIZE = TILE * MAP_TILES   # 6400
 HITBOX = 64          # spillerens kollisjonsboks (verdenspiksler)
 WALL_ALPHA = 200     # 0 = usynlig, 255 = helt svart
+FLOOR_SIZE = 6400
 
 # Display osv
 screen = pg.display.set_mode((0,0),pg.FULLSCREEN)
@@ -128,13 +129,29 @@ class TileMap:
     def __init__(self):
         self.grid = [[False]*MAP_TILES for _ in range(MAP_TILES)]  # grid[rad][kolonne]
 
+        self.gorc_spawns = []
+        self.fuel_spawns = []
+        self.health_spawns = []
+
         try:
             mask = pg.image.load("Assets/Wall mask.png").convert_alpha()
             for col in range(min(MAP_TILES, mask.get_width())):
                 for row in range(min(MAP_TILES, mask.get_height())):
                     r, g, b, a = mask.get_at((col, row))
-                    if a > 0 and r + g + b < 60:
+                    if a == 0:
+                        continue
+
+                    x = col * TILE   # posisjonen i verdenen
+                    y = row * TILE
+
+                    if r + g + b < 60:                      # svart = vegg
                         self.grid[row][col] = True
+                    elif r > 200 and g < 60 and b < 60:     # rød = gorc
+                        self.gorc_spawns.append((x, y))
+                    elif r > 200 and g > 200 and b < 60:    # gul = fuel
+                        self.fuel_spawns.append((x, y))
+                    elif g > 200 and r < 60 and b < 60:     # grønn = health pot
+                        self.health_spawns.append((x, y))
         except FileNotFoundError:
             # Ingen maske enda: lag bare en ramme rundt kanten
             for i in range(MAP_TILES):
@@ -188,7 +205,7 @@ class GameObject:
         self.player_sprite = pg.transform.scale(self.player_sprite,(player_height, player_width))
 
         self.map_sprite = pg.image.load("Assets/Untitled.png")
-        self.map_sprite = pg.transform.scale(self.map_sprite,(MAP_SIZE, MAP_SIZE))
+        self.map_sprite = pg.transform.scale(self.map_sprite,(FLOOR_SIZE, FLOOR_SIZE))
 
         # Spillerens posisjon i VERDENEN (midt på kartet). Kameraet følger denne.
         self.world_x = MAP_SIZE // 2
@@ -206,7 +223,7 @@ class GameObject:
             pg.transform.scale(pg.image.load("Assets/Player sprite.png"), (player_width, player_height))
         ]
 
-        self.has_hit = False # Ikke damage alle frames
+        self.has_hit = False # Ikke damage i alle frames
         self.attacking = False
         self.attack_finished = False
 
@@ -243,8 +260,10 @@ class GameObject:
 
         pg.draw.rect(screen, (150,0,0), self.rect)
         
-        map_rect = (-self.map_sprite_x_pos, -self.map_sprite_y_pos, screen.get_width(), screen.get_height())
-        screen.blit(self.map_sprite, (0, 0), map_rect)
+        # tegn gulvet om og om igjen over hele kartet
+        for x in range(0, MAP_SIZE, FLOOR_SIZE):
+            for y in range(0, MAP_SIZE, FLOOR_SIZE):
+                screen.blit(self.map_sprite, (x + self.map_sprite_x_pos, y + self.map_sprite_y_pos))
 
         # Vegger (halvgjennomsiktig svart) rett oppå kartet, under spilleren
         tilemap.draw(self.map_sprite_x_pos, self.map_sprite_y_pos)
@@ -417,7 +436,7 @@ class GUI:
                 self.health_flash.set_alpha(self.health_flash_alpha * 0.3)
                 screen.blit(self.health_flash, (50, 50))
         
-        # (DRAW) Fade ( ingen ting mer etter denne )
+        # (DRAW) Fade
         if self.fading_out:
             self.fade += 3
 
@@ -442,7 +461,7 @@ class GUI:
 
             # først blir skjermen svart, så kommer teksten
             if self.black_alpha < 255:
-                self.black_alpha += 5
+                self.black_alpha += 15
             elif self.text_alpha < 255:
                 self.text_alpha += 3
 
@@ -479,8 +498,8 @@ class Enemies:
     def __init__(self):
 
         # verdenskoordinater
-        self.x_pos = 3400
-        self.y_pos = 3200
+        self.x_pos = MAP_SIZE // 2 + 300
+        self.y_pos = MAP_SIZE // 2
 
         self.groc_health = 3 # EKTE Liv
         self.speed = 2
@@ -565,6 +584,9 @@ class Enemies:
 start = GUI()
 
 tilemap = TileMap()
+print(tilemap.gorc_spawns) #TEST SLETT TEST
+print(tilemap.fuel_spawns) # 
+print(tilemap.health_spawns) #
 
 player = GameObject()
 
@@ -589,8 +611,8 @@ def reset_game():
     player.attacking = False
 
     # gorc tilbake
-    gorc.x_pos = 3400
-    gorc.y_pos = 3200
+    self.x_pos = MAP_SIZE // 2 + 300
+    self.y_pos = MAP_SIZE // 2
     gorc.groc_health = 3
 
     # tilbake til tittelskjermen
