@@ -22,13 +22,13 @@ TILE = 64            # en tile i verden, i piksler
 MAP_TILES = 100      # 200 x 200 tiles
 MAP_SIZE = TILE * MAP_TILES   # 6400
 HITBOX = 64          # spillerens kollisjonsboks (verdenspiksler)
-WALL_ALPHA = 150     # 0 = usynlig, 255 = helt svart
+WALL_ALPHA = 200     # 0 = usynlig, 255 = helt svart
 
 # Display osv
 screen = pg.display.set_mode((0,0),pg.FULLSCREEN)
 pg.mouse.set_visible(False)                         # Gjemmer musa slik at bare egen vises.
 pg.display.set_caption("Deeper and Darker")
-icon = pg.image.load("Assets/DaD Torch s3.png") # icon
+icon = pg.image.load("Assets/DaD Boss Awake.png") # icon
 pg.display.set_icon(icon)                       # display icon
 # Game rules?
 FPS = 60
@@ -68,7 +68,7 @@ def actions():
         run = False
     
     if start.game_started and torch_fuel > 0: #Torch fuel går sakte ned mens man spiller
-        torch_fuel -= 0.01
+        torch_fuel -= 0.01 # HVOR FORT DEN GÅR NED
 
     if torch_fuel <= 0 and start.game_started: #Slutten av spillet når du er tomm for fuel
         run = False
@@ -76,6 +76,13 @@ def actions():
     for event in events:
         if event.type == pg.QUIT:
             run = False
+
+        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+            if not player.attacking:
+                player.attacking = True
+                player.current_frame = 0
+                player.animation_timer = 0
+                player.has_hit = False
         
 
 
@@ -98,10 +105,11 @@ def draw():
 
                 pg.draw.circle(start.darkness, (0, 0, 0, alpha), center, radius)
 
-
-    start.draw()
     if start.game_started:
         gorc.draw()
+
+    start.draw()
+
 
     start.draw
 
@@ -195,6 +203,10 @@ class GameObject:
             pg.transform.scale(pg.image.load("Assets/Player sprite.png"), (player_width, player_height))
         ]
 
+        self.has_hit = False # Ikke damage alle frames
+        self.attacking = False
+        self.attack_finished = False
+
     def move(self, dx, dy):
         """Flytter spilleren i verdenen, én akse om gangen, slik at man glir langs vegger."""
         hitbox = pg.Rect(0, 0, HITBOX, HITBOX)
@@ -240,24 +252,52 @@ class GameObject:
         tilemap.draw(self.map_sprite_x_pos, self.map_sprite_y_pos)
 
         player_sprite = pg.transform.rotate(self.player_sprite, self.player_sprite_angle)
-        center = player_sprite.get_rect(center=(self.x_pos + self.x_size//2, self.y_pos + self.y_size//2))        
-        if pg.mouse.get_pressed()[0]:  
-                    self.animation_timer += 1
+        center = player_sprite.get_rect(center=(self.x_pos + self.x_size//2, self.y_pos + self.y_size//2))   
         
-                    if self.animation_timer >= 4:
-                        self.current_frame = (self.current_frame + 1) % 4
-                        self.animation_timer = 0
-        
-                    # Roterer attack animasjonen
-                    attack_sprite = pg.transform.rotate(self.attack_frames[self.current_frame],self.player_sprite_angle)
+             
+        if self.attacking:
+            self.animation_timer += 1
 
-                     # sentrerer den
-                    attack_rect = attack_sprite.get_rect(
-                    center=(self.x_pos + self.x_size // 2, self.y_pos + self.y_size // 2))
+            if self.animation_timer >= 4:
+                self.current_frame += 1
+                self.animation_timer = 0
 
-                    screen.blit(attack_sprite, attack_rect)
-        else:   
+            if self.current_frame >= 4:
+                self.attacking = False
+                self.current_frame = 0
+
+            else:
+                attack_sprite = pg.transform.rotate(
+                    self.attack_frames[self.current_frame],
+                    self.player_sprite_angle
+                )
+
+                attack_rect = attack_sprite.get_rect(
+                    center=(self.x_pos + self.x_size // 2,
+                            self.y_pos + self.y_size // 2)
+                )
+
+                screen.blit(attack_sprite, attack_rect)
+
+                gorc_rect = pg.Rect(
+                    player.map_sprite_x_pos + gorc.x_pos,
+                    player.map_sprite_y_pos + gorc.y_pos,
+                    150, 150
+                )
+
+                slash_rect = pg.Rect(
+                    attack_rect.centerx - 100,
+                    attack_rect.centery - 100,
+                    200, 200
+                )
+
+                if slash_rect.colliderect(gorc_rect) and not self.has_hit:
+                    gorc.groc_health -= 1
+                    self.has_hit = True
+
+        else:
             screen.blit(player_sprite, center)
+
 
       
 
@@ -396,21 +436,31 @@ class GUI:
     
 class Enemies:
     def __init__(self):
-        self.gorc_sprite = pg.transform.scale(pg.image.load("Assets/Gorc3.png"), (125, 200))
 
-        # verdenskoordinater (innenfor 6400 x 6400)
+        # verdenskoordinater
         self.x_pos = 3400
         self.y_pos = 3200
 
+        self.groc_health = 3 # EKTE Liv
+        
+   
+
     def draw(self):
+        if self.groc_health == 3:
+            self.gorc_sprite = pg.image.load("Assets/Gorc3.png")
+        elif self.groc_health == 2:
+            self.gorc_sprite = pg.image.load("Assets/Gorc2.png")
+        elif self.groc_health == 1:
+            self.gorc_sprite = pg.image.load("Assets/Gorc1.png")
+
+        self.gorc_sprite = pg.transform.scale(self.gorc_sprite, (150, 150))
+
         screen.blit(self.gorc_sprite, (
             player.map_sprite_x_pos + self.x_pos,
             player.map_sprite_y_pos + self.y_pos
         ))
-        
 
-
-### Player
+    ### Player
 start = GUI()
 
 tilemap = TileMap()
