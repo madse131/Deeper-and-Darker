@@ -8,14 +8,14 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 
 # Player attributes
-player_height = 520 # feil
+player_height = 520
 player_width = 520
 player_health = 1
 torch_fuel = 100
 max_torch_fuel = 100
 
-movement_speed = 5
-diagonal_movement_speed = movement_speed*math.sqrt(2)/2
+MOVEMENT_SPEED = 5
+diagonal_movement_speed = MOVEMENT_SPEED*math.sqrt(2)/2
 
 # Map / tiles
 TILE = 64            # en tile i verden, i piksler
@@ -59,8 +59,8 @@ def actions():
             dx *= diagonal_movement_speed
             dy *= diagonal_movement_speed
         else:
-            dx *= movement_speed
-            dy *= movement_speed
+            dx *= MOVEMENT_SPEED
+            dy *= MOVEMENT_SPEED
         player.move(dx, dy)
 
     #system shutdown
@@ -147,7 +147,6 @@ class TileMap:
         return self.grid[row][col]
 
     def nearby_walls(self, rect):
-        """Veggrekter (verdenskoordinater) som overlapper rect."""
         c0, c1 = rect.left // TILE, rect.right // TILE
         r0, r1 = rect.top // TILE, rect.bottom // TILE
         return [pg.Rect(c*TILE, r*TILE, TILE, TILE)
@@ -240,12 +239,7 @@ class GameObject:
 
         pg.draw.rect(screen, (150,0,0), self.rect)
         
-        map_rect = (                          # Gjør sånn at map bare blir tegen på skjermen og ikke utenfor
-                -self.map_sprite_x_pos,
-                -self.map_sprite_y_pos,
-                screen.get_width(),
-                screen.get_height()
-        )
+        map_rect = (-self.map_sprite_x_pos, -self.map_sprite_y_pos, screen.get_width(), screen.get_height())
         screen.blit(self.map_sprite, (0, 0), map_rect)
 
         # Vegger (halvgjennomsiktig svart) rett oppå kartet, under spilleren
@@ -316,12 +310,10 @@ class GUI:
         self.cursor = pg.transform.scale(pg.image.load("Assets/DaD Cursor.png"), (150, 150))
 
         # (INIT) Torch animation frames
-        self.torch_frames = [
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s1.png"), (125, 200)),
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s2.png"), (125, 200)),
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s3.png"), (125, 200)),
-            pg.transform.scale(pg.image.load("Assets/DaD Torch s4.png"), (125, 200))
-        ]
+        self.torch_frames = [pg.transform.scale(pg.image.load("Assets/DaD Torch s1.png"), (125, 200)), 
+                            pg.transform.scale(pg.image.load("Assets/DaD Torch s2.png"), (125, 200)), 
+                            pg.transform.scale(pg.image.load("Assets/DaD Torch s3.png"), (125, 200)), 
+                            pg.transform.scale(pg.image.load("Assets/DaD Torch s4.png"), (125, 200))]
         
         self.current_frame = 0
         self.animation_timer = 0
