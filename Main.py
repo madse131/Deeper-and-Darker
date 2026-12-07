@@ -10,7 +10,8 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 # Player attributes
 player_height = 520
 player_width = 520
-player_health = 1
+player_health = 3
+hurt_timer = 0      # cooldown på miste egen liv
 torch_fuel = 100
 max_torch_fuel = 100
 
@@ -62,6 +63,8 @@ def actions():
             dx *= MOVEMENT_SPEED
             dy *= MOVEMENT_SPEED
         player.move(dx, dy)
+        gorc.move()
+        gorc.hurt_player()
 
     #system shutdown
     if keys[pg.K_ESCAPE]:
@@ -70,15 +73,16 @@ def actions():
     if start.game_started and torch_fuel > 0: #Torch fuel går sakte ned mens man spiller
         torch_fuel -= 0.01 # HVOR FORT DEN GÅR NED
 
-    if torch_fuel <= 0 and start.game_started: #Slutten av spillet når du er tomm for fuel
-        run = False
+    if start.game_started and not start.game_over:
+        if player_health <= 0 or torch_fuel <= 0:
+            start.game_over = True
 
     for event in events:
         if event.type == pg.QUIT:
             run = False
 
         if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
-            if not player.attacking:
+            if not player.attacking and start.game_started:
                 player.attacking = True
                 player.current_frame = 0
                 player.animation_timer = 0
@@ -259,6 +263,7 @@ class GameObject:
             if self.current_frame >= 4:
                 self.attacking = False
                 self.current_frame = 0
+                screen.blit(player_sprite, center)
 
             else:
                 attack_sprite = pg.transform.rotate(
@@ -285,7 +290,7 @@ class GameObject:
                     200, 200
                 )
 
-                if slash_rect.colliderect(gorc_rect) and not self.has_hit:
+                if gorc.groc_health > 0 and slash_rect.colliderect(gorc_rect) and not self.has_hit:
                     gorc.groc_health -= 1
                     self.has_hit = True
 
@@ -319,15 +324,11 @@ class GUI:
         self.animation_timer = 0
 
         # (INIT) Health bar and phases
-        self.current_health = 3
-        if player_health == 3:
-            self.current_health = pg.image.load("Assets/Heart3.png")
-        elif player_health == 2:
-            self.current_health = pg.image.load("Assets/Heart2.png")
-        elif player_health == 1:
-            self.current_health = pg.image.load("Assets/Heart1.png")
-
-        self.current_health = pg.transform.scale(self.current_health,(444,138))
+        self.hearts = [
+            pg.transform.scale(pg.image.load("Assets/Heart1.png"), (444,138)),
+            pg.transform.scale(pg.image.load("Assets/Heart2.png"), (444,138)),
+            pg.transform.scale(pg.image.load("Assets/Heart3.png"), (444,138))
+        ]
 
         # (INIT) Health bar flash
         self.health_flash_alpha = 0
@@ -336,6 +337,19 @@ class GUI:
         # (INIT) Darkness overlay
         self.darkness = pg.Surface(screen.get_size(), pg.SRCALPHA) 
         self.visibility_radius = 500 # Darkness, som styrer hvor langt man kan se
+
+         # (INIT) Game over screen
+        self.game_over = False
+        self.black_alpha = 0   # hvor svart skjermen er
+        self.text_alpha = 0    # hvor synlig teksten er
+
+        self.black = pg.Surface(screen.get_size())  # en svart flate
+
+        text_width = screen.size[0] // 2
+        self.you_died = pg.image.load("Assets/YOU DIED.png").convert_alpha()
+        self.you_died = pg.transform.scale(self.you_died, (text_width, text_width // 4))
+
+        self.restart_button = pg.image.load("Assets/RESTART.png").convert_alpha()
 
     def draw(self):
         global screen
@@ -390,7 +404,7 @@ class GUI:
 
         # (DRAW) Health bar
         if self.game_started == True:
-            screen.blit(self.current_health,(50, 50))
+            screen.blit(self.hearts[max(player_health, 1) - 1], (50, 50))
             
         # (DRAW) Low health blink
         if self.game_started == True:
@@ -421,6 +435,41 @@ class GUI:
         fade.set_alpha(self.fade)
         screen.blit(fade, (0, 0)) 
 
+        # (DRAW) GAME OVER
+        if self.game_over:
+            w = screen.get_width()
+            h = screen.get_height()
+
+            # først blir skjermen svart, så kommer teksten
+            if self.black_alpha < 255:
+                self.black_alpha += 5
+            elif self.text_alpha < 255:
+                self.text_alpha += 3
+
+            self.black.set_alpha(self.black_alpha)
+            screen.blit(self.black, (0, 0))
+
+            self.you_died.set_alpha(self.text_alpha)
+            screen.blit(self.you_died, self.you_died.get_rect(center=(w // 2, h // 2 - h // 8)))
+
+            # knappen kommer når teksten er helt synlig
+            if self.text_alpha >= 255:
+                mouse_pos = pg.mouse.get_pos()
+
+                button_width = w // 6
+                button_rect = pg.Rect(0, 0, button_width, int(button_width * 0.3))
+                button_rect.center = (w // 2, int(h * 0.75))
+
+                # større når musa er over
+                if button_rect.collidepoint(mouse_pos):
+                    button_width = w // 5
+
+                button = pg.transform.scale(self.restart_button, (button_width, int(button_width * 0.3)))
+                screen.blit(button, button.get_rect(center=button_rect.center))
+
+                if button_rect.collidepoint(mouse_pos) and pg.mouse.get_pressed()[0]:
+                    reset_game()
+
         # (DRAW) CURSOR ( På bunnen )
         screen.blit(self.cursor, (pg.mouse.get_pos()[0]-75, pg.mouse.get_pos()[1]-75))
 
@@ -434,10 +483,65 @@ class Enemies:
         self.y_pos = 3200
 
         self.groc_health = 3 # EKTE Liv
-        
+        self.speed = 2
    
+    def hits_wall(self):        # sjekker om fienden står inni en vegg
+        box = pg.Rect(0, 0, HITBOX, HITBOX)     
+        box.center = (round(self.x_pos + 75), round(self.y_pos + 75))
+
+        for wall in tilemap.nearby_walls(box):
+            if box.colliderect(wall):
+                return True
+        return False
+
+    def move(self):
+        if self.groc_health <= 0:
+            return
+
+        dx = player.world_x - (self.x_pos + 75) # hvor langt unna er spilleren?
+        dy = player.world_y - (self.y_pos + 75)
+        distance = math.hypot(dx, dy)
+
+        
+        if distance > 800 or distance < 60:     # for langt unna, eller allerede nesten framme
+            return                              # sånn at det ikke går fra hele mappet / bugger for nærme
+
+        step_x = dx / distance * self.speed      # hvor mye den skal flytte seg denne framen
+        step_y = dy / distance * self.speed
+
+        self.x_pos += step_x         # gå sidelengs, men gå tilbake hvis det ble vegg
+        if self.hits_wall():
+            self.x_pos -= step_x
+
+        self.y_pos += step_y         # gå opp/ned, men gå tilbake hvis det ble vegg
+        if self.hits_wall():
+            self.y_pos -= step_y
+
+    def hurt_player(self):
+        global player_health, hurt_timer
+
+        # tell ned pausen
+        if hurt_timer > 0:
+            hurt_timer -= 1
+
+        # er fienden død? da skjer ingenting
+        if self.groc_health <= 0:
+            return
+
+        # hvor langt unna er spilleren?
+        dx = player.world_x - (self.x_pos + 75)
+        dy = player.world_y - (self.y_pos + 75)
+        distance = math.hypot(dx, dy)
+
+        # hvis den er nær nok, og pausen er over, mister du liv
+        if distance < 90 and hurt_timer == 0:
+            player_health -= 1
+            hurt_timer = 60
 
     def draw(self):
+        if self.groc_health <= 0:
+            return
+
         if self.groc_health == 3:
             self.gorc_sprite = pg.image.load("Assets/Gorc3.png")
         elif self.groc_health == 2:
@@ -447,10 +551,15 @@ class Enemies:
 
         self.gorc_sprite = pg.transform.scale(self.gorc_sprite, (150, 150))
 
-        screen.blit(self.gorc_sprite, (
-            player.map_sprite_x_pos + self.x_pos,
-            player.map_sprite_y_pos + self.y_pos
-        ))
+        dx = player.world_x - (self.x_pos + 75)         # Finner hvilken vei spillerer ser mot
+        dy = player.world_y - (self.y_pos + 75)
+        angle = -math.degrees(math.atan2(dy, dx)) - 90
+
+        turned = pg.transform.rotate(self.gorc_sprite, angle)       # Roterer faktisk bilde
+
+        x = player.map_sprite_x_pos + self.x_pos + 75        # hvor det skal tegnes (midten av fienden)
+        y = player.map_sprite_y_pos + self.y_pos + 75
+        screen.blit(turned, turned.get_rect(center=(x, y)))
 
     ### Player
 start = GUI()
@@ -463,6 +572,35 @@ gorc = Enemies()
 
 game_objects.append(player)
 
+
+def reset_game():
+    global player_health, torch_fuel, hurt_timer
+
+    # liv, fuel og pause tilbake
+    player_health = 3
+    torch_fuel = 100
+    hurt_timer = 0
+
+    # spilleren tilbake til midten
+    player.world_x = MAP_SIZE // 2
+    player.world_y = MAP_SIZE // 2
+    player.map_sprite_x_pos = screen.size[0] // 2 - player.world_x
+    player.map_sprite_y_pos = screen.size[1] // 2 - player.world_y
+    player.attacking = False
+
+    # gorc tilbake
+    gorc.x_pos = 3400
+    gorc.y_pos = 3200
+    gorc.groc_health = 3
+
+    # tilbake til tittelskjermen
+    start.game_over = False
+    start.black_alpha = 0
+    start.text_alpha = 0
+    start.game_started = False
+    start.title_screen_true = True
+    start.fade = 255
+    start.darkness.fill((0, 0, 0, 0))
 
 # GAME LOOP
 while run:
