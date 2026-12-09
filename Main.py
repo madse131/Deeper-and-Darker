@@ -6,12 +6,27 @@ import math
 pg.init()
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
+"""
+Farger for tilemappet:
+
+Svart  #000000  Vegg
+Rød    #FF0000  Gorc / Enemy spawn
+
+Gul    #FFFF00  Fuel spawn
+Grønn  #00FF00  Health pot spawn
+Blå    #0000FF  Nøkkel spawn
+Lilla  #FF00FF  Dør
+
+(alt annent blir gulv)
+"""
+
 
 # Player attributes
 player_height = 520
 player_width = 520
 player_health = 3
 hurt_timer = 0      # cooldown på miste egen liv
+key_count = 0
 torch_fuel = 100
 max_torch_fuel = 100
 
@@ -41,7 +56,7 @@ clock = pg.time.Clock()
 
 # FUNKSJONER:
 def actions():
-    global run, target_angle, torch_fuel
+    global run, target_angle, torch_fuel, hurt_timer
     events = pg.event.get()
     keys = pg.key.get_pressed()
     mouse_buttons = pg.mouse.get_pressed()
@@ -54,7 +69,7 @@ def actions():
     player.player_sprite_angle += angle_difference * 0.15 #Interpolering for smooth rotasjon
 
     # bevegelse (bare etter at spillet har startet)
-    if start.game_started:
+    if start.game_started and not start.game_over:
         dx = (keys[pg.K_d] - keys[pg.K_a])
         dy = (keys[pg.K_s] - keys[pg.K_w])
         if dx and dy:
@@ -64,15 +79,20 @@ def actions():
             dx *= MOVEMENT_SPEED
             dy *= MOVEMENT_SPEED
         player.move(dx, dy)
-        gorc.move()
-        gorc.hurt_player()
+
+        if hurt_timer > 0:
+            hurt_timer -= 1
+
+        for gorc in gorcs:
+            gorc.move()
+            gorc.hurt_player()
 
     #system shutdown
     if keys[pg.K_ESCAPE]:
         run = False
     
-    if start.game_started and torch_fuel > 0: #Torch fuel går sakte ned mens man spiller
-        torch_fuel -= 0.01 # HVOR FORT DEN GÅR NED
+    if start.game_started and not start.game_over and torch_fuel > 0: #Torch fuel går sakte ned mens man spiller
+        torch_fuel -= 0.02 # HVOR FORT DEN GÅR NED
 
     if start.game_started and not start.game_over:
         if player_health <= 0 or torch_fuel <= 0:
@@ -83,12 +103,13 @@ def actions():
             run = False
 
         if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
-            if not player.attacking and start.game_started:
+            if not player.attacking and start.game_started and not start.game_over:
                 player.attacking = True
                 player.current_frame = 0
                 player.animation_timer = 0
                 player.has_hit = False
-        
+                for gorc in gorcs:
+                    gorc.got_hit = False
 
 
 def draw():
@@ -111,7 +132,16 @@ def draw():
                 pg.draw.circle(start.darkness, (0, 0, 0, alpha), center, radius)
 
     if start.game_started:
-        gorc.draw()
+        for gorc in gorcs:
+            gorc.draw()
+
+        for pickup in pickups:
+            pickup.check()
+        tilemap.try_open_doors()
+
+    if start.game_started:
+        for pickup in pickups:
+            pickup.draw()
 
     start.draw()
 
@@ -132,6 +162,9 @@ class TileMap:
         self.gorc_spawns = []
         self.fuel_spawns = []
         self.health_spawns = []
+        self.key_spawns = []
+        self.door_tiles = []     # alle dørbitene
+        self.open_doors = []     # dørbitene som er åpnet
 
         try:
             mask = pg.image.load("Assets/Wall mask.png").convert_alpha()
@@ -152,6 +185,11 @@ class TileMap:
                         self.fuel_spawns.append((x, y))
                     elif g > 200 and r < 60 and b < 60:     # grønn = health pot
                         self.health_spawns.append((x, y))
+                    elif b > 200 and r < 60 and g < 60:     # blå = nøkkel
+                        self.key_spawns.append((x, y))
+                    elif r > 200 and b > 200 and g < 60:    # lilla = dør
+                        self.door_tiles.append((col, row))
+                        self.grid[row][col] = True          # døra er en vegg til den åpnes
         except FileNotFoundError:
             # Ingen maske enda: lag bare en ramme rundt kanten
             for i in range(MAP_TILES):
@@ -175,6 +213,42 @@ class TileMap:
                 for r in range(r0, r1 + 1)
                 if self.is_wall(c, r)]
 
+    def open_door(self, col, row):
+        # åpner denne dørbiten
+        self.grid[row][col] = False
+        self.open_doors.append((col, row))
+
+        # åpner også dørbitene ved siden av (funksjonen kaller seg selv)
+        for c, r in [(col + 1, row), (col - 1, row), (col, row + 1), (col, row - 1)]:
+            if (c, r) in self.door_tiles and (c, r) not in self.open_doors:
+                self.open_door(c, r)
+
+    def try_open_doors(self):
+        global key_count
+
+        if key_count == 0:
+            return
+
+        # litt større boks enn spilleren, så man kan "røre" døra
+        box = pg.Rect(0, 0, HITBOX + 8, HITBOX + 8)
+        box.center = (round(player.world_x), round(player.world_y))
+
+        for col, row in self.door_tiles:
+            if (col, row) in self.open_doors:
+                continue
+
+            door_rect = pg.Rect(col * TILE, row * TILE, TILE, TILE)
+            if box.colliderect(door_rect):
+                key_count -= 1
+                self.open_door(col, row)
+                return
+
+    def reset_doors(self):
+        # alle dørene lukkes igjen
+        self.open_doors = []
+        for col, row in self.door_tiles:
+            self.grid[row][col] = True
+
     def draw(self, cam_x, cam_y):
         # tegn bare tiles som er synlige på skjermen
         w, h = screen.get_size()
@@ -188,6 +262,10 @@ class TileMap:
                 if self.grid[row][col]:
                     screen.blit(self.wall_tile, (col*TILE + cam_x, row*TILE + cam_y))
 
+        # tegn dørene som er lukket
+        for col, row in self.door_tiles:
+            if (col, row) not in self.open_doors:
+                screen.blit(door_image, (col*TILE + cam_x, row*TILE + cam_y))
 
 class GameObject:
     def __init__(self, x_pos=screen.size[0]//2-player_width//2, y_pos=screen.size[1]//2-player_height//2):
@@ -294,14 +372,8 @@ class GameObject:
                     center=(self.x_pos + self.x_size // 2,
                             self.y_pos + self.y_size // 2)
                 )
-
                 screen.blit(attack_sprite, attack_rect)
 
-                gorc_rect = pg.Rect(
-                    player.map_sprite_x_pos + gorc.x_pos,
-                    player.map_sprite_y_pos + gorc.y_pos,
-                    150, 150
-                )
 
                 slash_rect = pg.Rect(
                     attack_rect.centerx - 100,
@@ -309,9 +381,16 @@ class GameObject:
                     200, 200
                 )
 
-                if gorc.groc_health > 0 and slash_rect.colliderect(gorc_rect) and not self.has_hit:
-                    gorc.groc_health -= 1
-                    self.has_hit = True
+                for gorc in gorcs:
+                    gorc_rect = pg.Rect(
+                        player.map_sprite_x_pos + gorc.x_pos,
+                        player.map_sprite_y_pos + gorc.y_pos,
+                        150, 150
+                    )
+
+                    if gorc.groc_health > 0 and slash_rect.colliderect(gorc_rect) and not gorc.got_hit:
+                        gorc.groc_health -= 1
+                        gorc.got_hit = True
 
         else:
             screen.blit(player_sprite, center)
@@ -435,6 +514,11 @@ class GUI:
 
                 self.health_flash.set_alpha(self.health_flash_alpha * 0.3)
                 screen.blit(self.health_flash, (50, 50))
+
+        # (DRAW) Keys
+        if self.game_started:
+            for i in range(key_count):
+                screen.blit(key_image, (50 + i * 100, 200))
         
         # (DRAW) Fade
         if self.fading_out:
@@ -495,14 +579,15 @@ class GUI:
 
     
 class Enemies:
-    def __init__(self):
+    def __init__(self, x, y):
 
         # verdenskoordinater
-        self.x_pos = MAP_SIZE // 2 + 300
-        self.y_pos = MAP_SIZE // 2
+        self.x_pos = x
+        self.y_pos = y
 
         self.groc_health = 3 # EKTE Liv
         self.speed = 2
+        self.got_hit = False   # er denne gorcen truffet av dette sverdsvinget?
    
     def hits_wall(self):        # sjekker om fienden står inni en vegg
         box = pg.Rect(0, 0, HITBOX, HITBOX)     
@@ -539,10 +624,6 @@ class Enemies:
     def hurt_player(self):
         global player_health, hurt_timer
 
-        # tell ned pausen
-        if hurt_timer > 0:
-            hurt_timer -= 1
-
         # er fienden død? da skjer ingenting
         if self.groc_health <= 0:
             return
@@ -561,14 +642,7 @@ class Enemies:
         if self.groc_health <= 0:
             return
 
-        if self.groc_health == 3:
-            self.gorc_sprite = pg.image.load("Assets/Gorc3.png")
-        elif self.groc_health == 2:
-            self.gorc_sprite = pg.image.load("Assets/Gorc2.png")
-        elif self.groc_health == 1:
-            self.gorc_sprite = pg.image.load("Assets/Gorc1.png")
-
-        self.gorc_sprite = pg.transform.scale(self.gorc_sprite, (150, 150))
+        self.gorc_sprite = gorc_images[self.groc_health - 1]
 
         dx = player.world_x - (self.x_pos + 75)         # Finner hvilken vei spillerer ser mot
         dy = player.world_y - (self.y_pos + 75)
@@ -580,28 +654,104 @@ class Enemies:
         y = player.map_sprite_y_pos + self.y_pos + 75
         screen.blit(turned, turned.get_rect(center=(x, y)))
 
-    ### Player
+class Pickup:
+    def __init__(self, kind, x, y):
+        self.kind = kind        # "fuel" eller "health"
+        self.x_pos = x
+        self.y_pos = y
+        self.picked_up = False
+
+    def draw(self):
+        if self.picked_up:
+            return
+
+        if self.kind == "fuel":
+            image = fuel_image
+        elif self.kind == "health":
+            image = health_image
+        else:
+            image = key_image
+
+        screen.blit(image, (
+            player.map_sprite_x_pos + self.x_pos - 16, # 16 pga 96 størrelse
+            player.map_sprite_y_pos + self.y_pos - 16 
+        ))
+
+    def check(self):
+        global torch_fuel, player_health, key_count
+
+        if self.picked_up:
+            return
+
+        dx = player.world_x - (self.x_pos + 32)
+        dy = player.world_y - (self.y_pos + 32)
+        distance = math.hypot(dx, dy)
+
+        if distance < 60:
+            if self.kind == "fuel":
+                self.picked_up = True
+                torch_fuel = min(torch_fuel + 30, max_torch_fuel)
+            elif self.kind == "key":
+                self.picked_up = True
+                key_count += 1
+            elif player_health < 3:      # potion blir liggende hvis du har full liv
+                self.picked_up = True
+                player_health = 3
+
+
+### Player
 start = GUI()
 
+door_image = pg.transform.scale(pg.image.load("Assets/DaD Door Tile.png").convert_alpha(), (64, 64))
 tilemap = TileMap()
-print(tilemap.gorc_spawns) #TEST SLETT TEST
-print(tilemap.fuel_spawns) # 
-print(tilemap.health_spawns) #
+fuel_image = pg.transform.scale(pg.image.load("Assets/DaD Fire Embers.png").convert_alpha(), (96, 96))
+health_image = pg.transform.scale(pg.image.load("Assets/DaD Health Potion.png").convert_alpha(), (96, 96))
+key_image = pg.transform.scale(pg.image.load("Assets/DaD Key.png").convert_alpha(), (96, 96))
+
+pickups = []
+
+def make_pickups():
+    pickups.clear()
+    for x, y in tilemap.fuel_spawns:
+        pickups.append(Pickup("fuel", x, y))
+    for x, y in tilemap.health_spawns:
+        pickups.append(Pickup("health", x, y))
+    for x, y in tilemap.key_spawns:
+        pickups.append(Pickup("key", x, y))
+
+tilemap.reset_doors()
+make_pickups()
 
 player = GameObject()
 
-gorc = Enemies()
+gorc_images = [
+    pg.transform.scale(pg.image.load("Assets/Gorc1.png").convert_alpha(), (150, 150)),
+    pg.transform.scale(pg.image.load("Assets/Gorc2.png").convert_alpha(), (150, 150)),
+    pg.transform.scale(pg.image.load("Assets/Gorc3.png").convert_alpha(), (150, 150))
+]
+
+gorcs = []
+
+def make_gorcs():
+    gorcs.clear()
+    for x, y in tilemap.gorc_spawns:
+        # -43 gjør at gorcen står midt på tilen (150 bred, tile er 64)
+        gorcs.append(Enemies(x - 43, y - 43))
+
+make_gorcs()
+
 
 game_objects.append(player)
 
 
 def reset_game():
-    global player_health, torch_fuel, hurt_timer
+    global player_health, torch_fuel, hurt_timer, key_count
 
     # liv, fuel og pause tilbake
     player_health = 3
     torch_fuel = 100
     hurt_timer = 0
+    key_count = 0
 
     # spilleren tilbake til midten
     player.world_x = MAP_SIZE // 2
@@ -610,10 +760,8 @@ def reset_game():
     player.map_sprite_y_pos = screen.size[1] // 2 - player.world_y
     player.attacking = False
 
-    # gorc tilbake
-    self.x_pos = MAP_SIZE // 2 + 300
-    self.y_pos = MAP_SIZE // 2
-    gorc.groc_health = 3
+    # gorcene tilbake
+    make_gorcs()
 
     # tilbake til tittelskjermen
     start.game_over = False
@@ -623,6 +771,8 @@ def reset_game():
     start.title_screen_true = True
     start.fade = 255
     start.darkness.fill((0, 0, 0, 0))
+    make_pickups()
+    tilemap.reset_doors()
 
 # GAME LOOP
 while run:
