@@ -1,12 +1,15 @@
 import pygame as pg
 import os
-import Player
 import UI
 import math
 pg.init()
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 """
+TODO:
+* BOSS DØR MÅ VÆRE ANNEN FARGE ( GUL F.EKS )
+
+
 Farger for tilemappet:
 
 Svart  #000000  Vegg
@@ -16,6 +19,8 @@ Gul    #FFFF00  Fuel spawn
 Grønn  #00FF00  Health pot spawn
 Blå    #0000FF  Nøkkel spawn
 Lilla  #FF00FF  Dør
+Oransj #FF8000  Bossnøkkel spawn
+Lyseblå#00FFFF  Bossdør
 
 (alt annent blir gulv)
 """
@@ -27,6 +32,7 @@ player_width = 520
 player_health = 3
 hurt_timer = 0      # cooldown på miste egen liv
 key_count = 0
+has_boss_key = False
 torch_fuel = 100
 max_torch_fuel = 100
 
@@ -87,6 +93,11 @@ def actions():
             gorc.move()
             gorc.hurt_player()
 
+        boss.update()
+        if boss.health <= 0:
+            start.game_over = True
+            start.won = True
+
     #system shutdown
     if keys[pg.K_ESCAPE]:
         run = False
@@ -110,7 +121,7 @@ def actions():
                 player.has_hit = False
                 for gorc in gorcs:
                     gorc.got_hit = False
-
+                boss.got_hit = False
 
 def draw():
     global screen, game_objects
@@ -134,10 +145,13 @@ def draw():
     if start.game_started:
         for gorc in gorcs:
             gorc.draw()
+        
+        boss.draw()
 
         for pickup in pickups:
             pickup.check()
         tilemap.try_open_doors()
+        tilemap.try_open_boss_door()
 
     if start.game_started:
         for pickup in pickups:
@@ -145,8 +159,6 @@ def draw():
 
     start.draw()
 
-
-    start.draw
 
     pg.display.update()
 
@@ -165,6 +177,9 @@ class TileMap:
         self.key_spawns = []
         self.door_tiles = []     # alle dørbitene
         self.open_doors = []     # dørbitene som er åpnet
+        self.boss_key_spawns = []
+        self.boss_door_tiles = []
+        self.boss_door_open = False
 
         try:
             mask = pg.image.load("Assets/Wall mask.png").convert_alpha()
@@ -190,6 +205,12 @@ class TileMap:
                     elif r > 200 and b > 200 and g < 60:    # lilla = dør
                         self.door_tiles.append((col, row))
                         self.grid[row][col] = True          # døra er en vegg til den åpnes
+                    elif r > 200 and 100 < g < 160 and b < 60:   # oransje = bossnøkkel
+                        self.boss_key_spawns.append((x, y))
+                    elif g > 200 and b > 200 and r < 60:         # cyan = bossdør
+                        self.boss_door_tiles.append((col, row))
+                        self.grid[row][col] = True               # vegg til den åpnes
+
         except FileNotFoundError:
             # Ingen maske enda: lag bare en ramme rundt kanten
             for i in range(MAP_TILES):
@@ -243,10 +264,30 @@ class TileMap:
                 self.open_door(col, row)
                 return
 
+    def try_open_boss_door(self):
+        global has_boss_key
+
+        if not has_boss_key or self.boss_door_open:
+            return
+
+        box = pg.Rect(0, 0, HITBOX + 8, HITBOX + 8)
+        box.center = (round(player.world_x), round(player.world_y))
+
+        for col, row in self.boss_door_tiles:
+            if box.colliderect(pg.Rect(col * TILE, row * TILE, TILE, TILE)):
+                has_boss_key = False
+                self.boss_door_open = True
+                for c, r in self.boss_door_tiles:   # åpner alle bitene
+                    self.grid[r][c] = False
+                return
+
     def reset_doors(self):
         # alle dørene lukkes igjen
         self.open_doors = []
         for col, row in self.door_tiles:
+            self.grid[row][col] = True
+        self.boss_door_open = False
+        for col, row in self.boss_door_tiles:
             self.grid[row][col] = True
 
     def draw(self, cam_x, cam_y):
@@ -266,6 +307,11 @@ class TileMap:
         for col, row in self.door_tiles:
             if (col, row) not in self.open_doors:
                 screen.blit(door_image, (col*TILE + cam_x, row*TILE + cam_y))
+
+        # tegn bossdøra hvis den er lukket
+        if not self.boss_door_open:
+            for col, row in self.boss_door_tiles:
+                screen.blit(boss_door_image, (col*TILE + cam_x, row*TILE + cam_y))
 
 class GameObject:
     def __init__(self, x_pos=screen.size[0]//2-player_width//2, y_pos=screen.size[1]//2-player_height//2):
@@ -392,6 +438,16 @@ class GameObject:
                         gorc.groc_health -= 1
                         gorc.got_hit = True
 
+                if boss.state == "fighting" and boss.health > 0 and not boss.got_hit:
+                    boss_rect = pg.Rect(
+                        player.map_sprite_x_pos + boss.x_pos - 150,
+                        player.map_sprite_y_pos + boss.y_pos - 150,
+                        300, 300
+                    )
+                    if slash_rect.colliderect(boss_rect):
+                        boss.health -= 1
+                        boss.got_hit = True
+
         else:
             screen.blit(player_sprite, center)
 
@@ -446,6 +502,15 @@ class GUI:
         text_width = screen.size[0] // 2
         self.you_died = pg.image.load("Assets/YOU DIED.png").convert_alpha()
         self.you_died = pg.transform.scale(self.you_died, (text_width, text_width // 4))
+
+        self.won = False
+
+        win_image = pg.image.load("Assets/DaD Win Screen.png").convert_alpha()
+        self.win_screen = pg.transform.scale(win_image, screen.get_size())
+
+        victory_image = pg.image.load("Assets/DaD Victory.png").convert_alpha()
+        victory_size = (text_width, int(text_width * 0.3))
+        self.victory_text = pg.transform.scale(victory_image, victory_size)
 
         self.restart_button = pg.image.load("Assets/RESTART.png").convert_alpha()
 
@@ -515,10 +580,12 @@ class GUI:
                 self.health_flash.set_alpha(self.health_flash_alpha * 0.3)
                 screen.blit(self.health_flash, (50, 50))
 
-        # (DRAW) Keys
+        # (DRAW) Keys og bosskeys
         if self.game_started:
             for i in range(key_count):
                 screen.blit(key_image, (50 + i * 100, 200))
+        if self.game_started and has_boss_key:
+            screen.blit(boss_key_image, (50 + key_count * 100, 200))
         
         # (DRAW) Fade
         if self.fading_out:
@@ -552,8 +619,15 @@ class GUI:
             self.black.set_alpha(self.black_alpha)
             screen.blit(self.black, (0, 0))
 
-            self.you_died.set_alpha(self.text_alpha)
-            screen.blit(self.you_died, self.you_died.get_rect(center=(w // 2, h // 2 - h // 8)))
+            if self.won:
+                self.win_screen.set_alpha(self.text_alpha)
+                screen.blit(self.win_screen, (0, 0))
+
+                self.victory_text.set_alpha(self.text_alpha)
+                screen.blit(self.victory_text, self.victory_text.get_rect(center=(w // 2, h // 2 - h // 8)))
+            else:
+                self.you_died.set_alpha(self.text_alpha)
+                screen.blit(self.you_died, self.you_died.get_rect(center=(w // 2, h // 2 - h // 8)))
 
             # knappen kommer når teksten er helt synlig
             if self.text_alpha >= 255:
@@ -654,6 +728,65 @@ class Enemies:
         y = player.map_sprite_y_pos + self.y_pos + 75
         screen.blit(turned, turned.get_rect(center=(x, y)))
 
+class Boss:
+    def __init__(self, col, row):
+        self.start_x = col * TILE + 32     # midten av tilen
+        self.start_y = row * TILE + 32
+        self.reset()
+
+    def reset(self):
+        self.x_pos = self.start_x
+        self.y_pos = self.start_y
+        self.health = 10
+        self.speed = 1.5
+        self.state = "sleeping"            # sleeping -> waking -> fighting
+        self.wake_timer = 0
+        self.got_hit = False
+
+    def update(self):
+        global player_health, hurt_timer
+
+        if self.health <= 0:
+            return
+
+        dx = player.world_x - self.x_pos
+        dy = player.world_y - self.y_pos
+        distance = math.hypot(dx, dy)
+
+        if self.state == "sleeping":
+            if distance < 300:             # spilleren kom inn i arenaen
+                self.state = "waking"
+
+        elif self.state == "waking":
+            self.wake_timer += 1
+            if self.wake_timer >= 120:     # 2 sekunder med øyne, så starter kampen
+                self.state = "fighting"
+
+        elif self.state == "fighting":
+            if distance > 60:              # gå mot spilleren
+                self.x_pos += dx / distance * self.speed
+                self.y_pos += dy / distance * self.speed
+
+            if distance < 150 and hurt_timer == 0:
+                player_health -= 1
+                hurt_timer = 60
+
+    def draw(self):
+        if self.health <= 0:
+            return
+
+        image = boss_images[self.state]
+
+        if self.state == "fighting":        # snur seg mot spilleren
+            dx = player.world_x - self.x_pos
+            dy = player.world_y - self.y_pos
+            angle = -math.degrees(math.atan2(dy, dx)) - 90
+            image = pg.transform.rotate(image, angle)
+
+        x = player.map_sprite_x_pos + self.x_pos
+        y = player.map_sprite_y_pos + self.y_pos
+        screen.blit(image, image.get_rect(center=(x, y)))
+
 class Pickup:
     def __init__(self, kind, x, y):
         self.kind = kind        # "fuel" eller "health"
@@ -669,6 +802,8 @@ class Pickup:
             image = fuel_image
         elif self.kind == "health":
             image = health_image
+        elif self.kind == "boss_key":
+            image = boss_key_image
         else:
             image = key_image
 
@@ -678,7 +813,7 @@ class Pickup:
         ))
 
     def check(self):
-        global torch_fuel, player_health, key_count
+        global torch_fuel, player_health, key_count, has_boss_key
 
         if self.picked_up:
             return
@@ -694,6 +829,9 @@ class Pickup:
             elif self.kind == "key":
                 self.picked_up = True
                 key_count += 1
+            elif self.kind == "boss_key":
+                self.picked_up = True
+                has_boss_key = True
             elif player_health < 3:      # potion blir liggende hvis du har full liv
                 self.picked_up = True
                 player_health = 3
@@ -707,6 +845,8 @@ tilemap = TileMap()
 fuel_image = pg.transform.scale(pg.image.load("Assets/DaD Fire Embers.png").convert_alpha(), (96, 96))
 health_image = pg.transform.scale(pg.image.load("Assets/DaD Health Potion.png").convert_alpha(), (96, 96))
 key_image = pg.transform.scale(pg.image.load("Assets/DaD Key.png").convert_alpha(), (96, 96))
+boss_key_image = pg.transform.scale(pg.image.load("Assets/DaD Boss Key.png").convert_alpha(), (96, 96))
+boss_door_image = pg.transform.scale(pg.image.load("Assets/DaD Door Tile.png").convert_alpha(), (64, 64))
 
 pickups = []
 
@@ -718,6 +858,9 @@ def make_pickups():
         pickups.append(Pickup("health", x, y))
     for x, y in tilemap.key_spawns:
         pickups.append(Pickup("key", x, y))
+    for x, y in tilemap.boss_key_spawns:
+        pickups.append(Pickup("boss_key", x, y))
+    
 
 tilemap.reset_doors()
 make_pickups()
@@ -740,18 +883,27 @@ def make_gorcs():
 
 make_gorcs()
 
+boss_images = {
+    "sleeping": pg.transform.scale(pg.image.load("Assets/DaD Boss Sleeping.png").convert_alpha(), (300, 300)),
+    "waking":   pg.transform.scale(pg.image.load("Assets/DaD Boss Awake.png").convert_alpha(), (300, 300)),
+    "fighting": pg.transform.scale(pg.image.load("Assets/DaD Boss.png").convert_alpha(), (300, 300)),
+}
+
+boss = Boss(99.5, 34.5)    # midt mellom de fire tilene
 
 game_objects.append(player)
 
 
 def reset_game():
-    global player_health, torch_fuel, hurt_timer, key_count
+    global player_health, torch_fuel, hurt_timer, key_count, has_boss_key
 
     # liv, fuel og pause tilbake
     player_health = 3
     torch_fuel = 100
     hurt_timer = 0
     key_count = 0
+    has_boss_key = False
+    start.won = False
 
     # spilleren tilbake til midten
     player.world_x = MAP_SIZE // 2
@@ -773,6 +925,7 @@ def reset_game():
     start.darkness.fill((0, 0, 0, 0))
     make_pickups()
     tilemap.reset_doors()
+    boss.reset()
 
 # GAME LOOP
 while run:
